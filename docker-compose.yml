@@ -1,0 +1,20 @@
+services:
+  cekkontrak:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cekkontrak:latest
+    container_name: cekkontrak
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_PATH: /data/cekkontrak.db
+    volumes:
+      - cekkontrak_data:/data
+    restart: unless-stopped
+
+volumes:
+  cekkontrak_data:
