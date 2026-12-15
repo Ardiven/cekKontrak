@@ -389,6 +389,10 @@ class CrossClauseAnalyzer:
         key: Tuple[str, str],
         response: CrossClauseAnalysisResponse,
     ) -> None:
+        # Jangan simpan fallback tanpa AI secara permanen; permintaan berikutnya
+        # harus dapat mencoba lagi ketika provider AI sudah pulih.
+        if response.analysis_mode != "ai":
+            return
         self._cache[key] = response
         if len(self._cache) > 100:
             self._cache.pop(next(iter(self._cache)))
