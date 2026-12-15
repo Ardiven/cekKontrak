@@ -2,6 +2,9 @@ import React, { useState, useMemo } from 'react';
 
 export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }) {
   const [filter, setFilter] = useState('all'); // 'all', 'merah', 'kuning', 'hijau'
+  const [obligations, setObligations] = useState(null);
+  const [obligationsLoading, setObligationsLoading] = useState(false);
+  const [obligationsError, setObligationsError] = useState('');
 
   // Sort clauses: Berisiko (merah) -> Perlu teliti (kuning) -> Aman (hijau)
   const sortedClauses = useMemo(() => {
@@ -30,6 +33,26 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
 
   const toggleAccordion = (num) => {
     setOpenMap((prev) => ({ ...prev, [num]: !prev[num] }));
+  };
+
+  const handleExtractObligations = async () => {
+    if (!doc?.document_id || obligationsLoading) return;
+    setObligationsLoading(true);
+    setObligationsError('');
+    try {
+      const response = await fetch(`/api/documents/${doc.document_id}/obligations`, {
+        method: 'POST',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || 'Gagal mengekstrak hak dan kewajiban.');
+      }
+      setObligations(data);
+    } catch (error) {
+      setObligationsError(error.message || 'Terjadi kendala saat mengekstrak data.');
+    } finally {
+      setObligationsLoading(false);
+    }
   };
 
   if (!doc) return null;
@@ -178,6 +201,90 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
           </span>
         </div>
       </div>
+
+      {/* Contract Obligation Intelligence */}
+      <section className="mb-8 border border-slate-200 rounded-xl p-5 bg-white">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Hak dan kewajiban dalam kontrak</h2>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              Ekstrak siapa yang memiliki hak dan siapa yang harus melakukan sesuatu, beserta nominal,
+              tenggat waktu, kondisi, dan pasal sumbernya.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExtractObligations}
+            disabled={obligationsLoading}
+            className="h-9 px-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white rounded text-xs font-medium transition-colors cursor-pointer shrink-0"
+          >
+            {obligationsLoading ? 'Mengekstrak…' : obligations ? 'Analisis ulang' : 'Ekstrak hak & kewajiban'}
+          </button>
+        </div>
+
+        {obligationsError && (
+          <p role="alert" className="mt-3 text-xs text-rose-700">{obligationsError}</p>
+        )}
+
+        {obligations && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            {obligations.analysis_mode !== 'ai' && (
+              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Hasil ini menggunakan {obligations.analysis_mode === 'heuristik' ? 'pencocokan pola lokal' : 'campuran AI dan pencocokan pola lokal'}.
+                Periksa kembali kutipan dan isi kontrak sebelum mengambil keputusan.
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 mb-3">
+              <span><strong className="text-slate-900">{obligations.items?.filter((item) => item.kind === 'kewajiban').length || 0}</strong> kewajiban</span>
+              <span><strong className="text-slate-900">{obligations.items?.filter((item) => item.kind === 'hak').length || 0}</strong> hak</span>
+              <span className="text-slate-400">Model: {obligations.model_used}</span>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed mb-4">{obligations.summary}</p>
+
+            {!obligations.items?.length ? (
+              <p className="text-xs text-slate-500 bg-slate-50 rounded-lg p-3">
+                Belum ada butir yang berhasil dibuktikan. Ini bukan berarti kontrak tidak memiliki hak atau kewajiban.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {obligations.items.map((item, index) => (
+                  <article key={`${item.kind}-${item.party}-${index}`} className="rounded-lg border border-slate-200 p-3">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                      <span className={`text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-1 ${item.kind === 'hak' ? 'bg-sky-50 text-sky-700' : 'bg-violet-50 text-violet-700'}`}>
+                        {item.kind}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-900">{item.party}</span>
+                      {(item.clause_numbers || []).map((number) => (
+                        <button
+                          key={number}
+                          type="button"
+                          onClick={() => document.getElementById(`clause-card-${number}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                          className="text-[10px] text-accent hover:underline cursor-pointer"
+                        >
+                          Pasal {number}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-sm text-slate-800 leading-relaxed">{item.description}</p>
+                    {(item.amount || item.deadline || item.condition || item.consequence) && (
+                      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 mt-3 text-xs">
+                        {item.amount && <div><dt className="text-slate-500">Nominal</dt><dd className="text-slate-800 font-medium">{item.amount}</dd></div>}
+                        {item.deadline && <div><dt className="text-slate-500">Tenggat waktu</dt><dd className="text-slate-800 font-medium">{item.deadline}</dd></div>}
+                        {item.condition && <div><dt className="text-slate-500">Kondisi</dt><dd className="text-slate-800">{item.condition}</dd></div>}
+                        {item.consequence && <div><dt className="text-slate-500">Konsekuensi</dt><dd className="text-slate-800">{item.consequence}</dd></div>}
+                      </dl>
+                    )}
+                    <blockquote className="mt-3 border-l-2 border-slate-300 pl-3 text-xs text-slate-600 leading-relaxed">
+                      “{item.evidence}”
+                    </blockquote>
+                  </article>
+                ))}
+              </div>
+            )}
+            <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">{obligations.disclaimer}</p>
+          </div>
+        )}
+      </section>
 
       {/* Filter Segmented Control */}
       <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg mb-6 overflow-x-auto">
