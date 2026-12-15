@@ -142,3 +142,42 @@ class ObligationAnalysisResponse(BaseModel):
         "Ekstraksi ini membantu memahami isi kontrak dan bukan nasihat hukum. "
         "Periksa kembali kutipan sumber sebelum mengambil keputusan."
     )
+
+
+class CrossClauseEvidence(BaseModel):
+    clause_number: str = Field(description="Nomor pasal tempat kutipan ditemukan")
+    quote: str = Field(description="Kutipan verbatim dari teks asli pasal")
+
+
+class CrossClauseFinding(BaseModel):
+    id: str
+    category: Literal[
+        "kontradiksi",
+        "ketidakseimbangan",
+        "ketergantungan",
+        "ketidakjelasan_lintas_pasal",
+    ]
+    severity: Literal["tinggi", "sedang", "perlu_ditinjau"]
+    title: str
+    explanation: str
+    potential_impact: str
+    recommendation: str
+    clause_numbers: List[str] = Field(default_factory=list)
+    evidence: List[CrossClauseEvidence] = Field(default_factory=list)
+
+
+class CrossClauseAnalysisResponse(BaseModel):
+    document_id: str
+    title: str
+    clauses_reviewed: int
+    obligations_used: int = 0
+    finding_count: int
+    findings: List[CrossClauseFinding] = Field(default_factory=list)
+    summary: str
+    analysis_mode: Literal["ai", "heuristik"]
+    model_used: str
+    notes: List[str] = Field(default_factory=list)
+    disclaimer: str = (
+        "Analisis hubungan antarpasal bersifat edukatif, bukan nasihat hukum. "
+        "Periksa kembali seluruh ketentuan dan konsultasikan kepada ahli hukum untuk keputusan penting."
+    )
