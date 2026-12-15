@@ -181,3 +181,45 @@ class CrossClauseAnalysisResponse(BaseModel):
         "Analisis hubungan antarpasal bersifat edukatif, bukan nasihat hukum. "
         "Periksa kembali seluruh ketentuan dan konsultasikan kepada ahli hukum untuk keputusan penting."
     )
+
+
+class ScenarioSimulationRequest(BaseModel):
+    scenario: str = Field(
+        ...,
+        min_length=8,
+        max_length=1500,
+        description="Situasi atau skenario yang ingin disimulasikan berdasarkan kontrak",
+    )
+
+
+class ScenarioEvidence(BaseModel):
+    clause_number: str = Field(description="Nomor pasal sumber kutipan")
+    quote: str = Field(description="Kutipan persis dari teks pasal asli")
+
+
+class ScenarioFinding(BaseModel):
+    id: str
+    party: str = Field(description="Pihak yang paling terdampak, jika dapat diidentifikasi")
+    certainty: Literal["ketentuan_tertulis", "kemungkinan_dampak"]
+    effect: str = Field(description="Dampak skenario yang didukung ketentuan kontrak")
+    reasoning: str = Field(description="Penjelasan hubungan skenario dengan ketentuan yang dikutip")
+    clause_numbers: List[str] = Field(default_factory=list)
+    evidence: List[ScenarioEvidence] = Field(default_factory=list)
+
+
+class ScenarioSimulationResponse(BaseModel):
+    document_id: str
+    title: str
+    scenario: str
+    interpretation: str
+    findings: List[ScenarioFinding] = Field(default_factory=list)
+    questions_to_clarify: List[str] = Field(default_factory=list)
+    practical_steps: List[str] = Field(default_factory=list)
+    clauses_considered: List[str] = Field(default_factory=list)
+    analysis_mode: Literal["ai", "tidak_tersedia"]
+    model_used: str
+    notes: List[str] = Field(default_factory=list)
+    disclaimer: str = (
+        "Simulasi ini merupakan ilustrasi edukatif berdasarkan teks kontrak yang tersedia, "
+        "bukan prediksi pasti atau nasihat hukum. Hasilnya tidak menggantikan penilaian ahli hukum."
+    )

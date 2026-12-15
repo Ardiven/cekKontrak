@@ -8,6 +8,10 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
   const [crossClauseAnalysis, setCrossClauseAnalysis] = useState(null);
   const [crossClauseLoading, setCrossClauseLoading] = useState(false);
   const [crossClauseError, setCrossClauseError] = useState('');
+  const [scenarioInput, setScenarioInput] = useState('');
+  const [scenarioResult, setScenarioResult] = useState(null);
+  const [scenarioLoading, setScenarioLoading] = useState(false);
+  const [scenarioError, setScenarioError] = useState('');
 
   useEffect(() => {
     setObligations(null);
@@ -16,6 +20,10 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
     setCrossClauseAnalysis(null);
     setCrossClauseError('');
     setCrossClauseLoading(false);
+    setScenarioInput('');
+    setScenarioResult(null);
+    setScenarioError('');
+    setScenarioLoading(false);
   }, [doc?.document_id]);
 
   // Sort clauses: Berisiko (merah) -> Perlu teliti (kuning) -> Aman (hijau)
@@ -84,6 +92,31 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
       setCrossClauseError(error.message || 'Terjadi kendala saat menganalisis antarpasal.');
     } finally {
       setCrossClauseLoading(false);
+    }
+  };
+
+
+  const handleSimulateScenario = async (event) => {
+    event.preventDefault();
+    if (!doc?.document_id || scenarioLoading || scenarioInput.trim().length < 8) return;
+    setScenarioLoading(true);
+    setScenarioError('');
+    setScenarioResult(null);
+    try {
+      const response = await fetch(`/api/documents/${doc.document_id}/simulate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario: scenarioInput.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || 'Gagal menyimulasikan skenario kontrak.');
+      }
+      setScenarioResult(data);
+    } catch (error) {
+      setScenarioError(error.message || 'Terjadi kendala saat menyimulasikan skenario.');
+    } finally {
+      setScenarioLoading(false);
     }
   };
 
@@ -430,6 +463,137 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
               </div>
             )}
             <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">{crossClauseAnalysis.disclaimer}</p>
+          </div>
+        )}
+      </section>
+
+
+      {/* Contract Scenario Simulator */}
+      <section className="mb-8 border border-slate-200 rounded-xl p-5 bg-white">
+        <div className="mb-4">
+          <h2 className="text-sm font-semibold text-slate-900">Simulasi skenario kontrak</h2>
+          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+            Tanyakan situasi yang mungkin terjadi. AI akan menelusuri pasal terkait,
+            menjelaskan kemungkinan dampaknya, dan menunjukkan kutipan sumber.
+          </p>
+        </div>
+
+        <form onSubmit={handleSimulateScenario} className="space-y-3">
+          <label htmlFor="scenario-input" className="block text-xs font-medium text-slate-700">
+            Skenario yang ingin disimulasikan
+          </label>
+          <textarea
+            id="scenario-input"
+            value={scenarioInput}
+            onChange={(event) => setScenarioInput(event.target.value)}
+            maxLength={1500}
+            rows={3}
+            minLength={8}
+            placeholder="Contoh: Bagaimana jika saya ingin mengakhiri kontrak sebelum masa sewa berakhir?"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 resize-y"
+            required
+          />
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <span className="text-[11px] text-slate-400">{scenarioInput.length}/1500 karakter</span>
+            <button
+              type="submit"
+              disabled={scenarioLoading || scenarioInput.trim().length < 8}
+              className="h-9 px-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white rounded text-xs font-medium transition-colors cursor-pointer"
+            >
+              {scenarioLoading ? 'Menganalisis skenario…' : 'Simulasikan skenario'}
+            </button>
+          </div>
+        </form>
+
+        {scenarioError && (
+          <p role="alert" className="mt-3 text-xs text-rose-700">{scenarioError}</p>
+        )}
+
+        {scenarioResult && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            {scenarioResult.analysis_mode !== 'ai' && (
+              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Simulasi AI belum tersedia. Sistem tidak membuat prediksi otomatis.
+                Coba kembali saat layanan AI tersedia.
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 mb-3">
+              <span><strong className="text-slate-900">{scenarioResult.findings?.length || 0}</strong> kemungkinan dampak teridentifikasi</span>
+              <span>{scenarioResult.clauses_considered?.length || 0} pasal dipertimbangkan</span>
+              <span className="text-slate-400">Model: {scenarioResult.model_used}</span>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3 mb-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Skenario</div>
+              <p className="text-xs text-slate-800 leading-relaxed">{scenarioResult.scenario}</p>
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mt-3 mb-1">Interpretasi</div>
+              <p className="text-sm text-slate-800 leading-relaxed">{scenarioResult.interpretation}</p>
+            </div>
+
+            {scenarioResult.notes?.length > 0 && (
+              <ul className="mb-4 space-y-1 text-xs text-amber-800 list-disc pl-4">
+                {scenarioResult.notes.map((note, index) => <li key={index}>{note}</li>)}
+              </ul>
+            )}
+
+            {!scenarioResult.findings?.length ? (
+              <p className="text-xs text-slate-500 bg-slate-50 rounded-lg p-3">
+                Tidak ada dampak yang dapat ditampilkan dengan bukti kutipan terverifikasi.
+                Ini tidak berarti skenario tersebut pasti tidak memiliki konsekuensi.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {scenarioResult.findings.map((finding) => (
+                  <article key={finding.id} className="rounded-lg border border-slate-200 p-3">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                      <span className={finding.certainty === 'ketentuan_tertulis' ? 'text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-1 bg-sky-50 text-sky-700' : 'text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-1 bg-amber-50 text-amber-800'}>
+                        {finding.certainty === 'ketentuan_tertulis' ? 'Tertulis dalam kontrak' : 'Kemungkinan dampak'}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-900">{finding.party}</span>
+                      {(finding.clause_numbers || []).map((number) => (
+                        <button
+                          key={number}
+                          type="button"
+                          onClick={() => document.getElementById(\`clause-card-\${number}\`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                          className="text-[10px] text-accent hover:underline cursor-pointer"
+                        >
+                          Pasal {number}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-sm font-semibold text-slate-900">{finding.effect}</p>
+                    <p className="text-xs text-slate-700 leading-relaxed mt-2">{finding.reasoning}</p>
+                    <div className="mt-3 space-y-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Dasar dari teks kontrak</div>
+                      {(finding.evidence || []).map((evidence, index) => (
+                        <blockquote key={\`\${evidence.clause_number}-\${index}\`} className="border-l-2 border-slate-300 pl-3 text-xs text-slate-600 leading-relaxed">
+                          <span className="font-semibold text-slate-800">Pasal {evidence.clause_number}: </span>
+                          “{evidence.quote}”
+                        </blockquote>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {scenarioResult.questions_to_clarify?.length > 0 && (
+              <div className="mt-4">
+                <h3 className="text-xs font-semibold text-slate-900 mb-2">Hal yang perlu diklarifikasi</h3>
+                <ul className="space-y-1.5 list-disc pl-4 text-xs text-slate-700">
+                  {scenarioResult.questions_to_clarify.map((question, index) => <li key={index}>{question}</li>)}
+                </ul>
+              </div>
+            )}
+
+            {scenarioResult.practical_steps?.length > 0 && (
+              <div className="mt-4">
+                <h3 className="text-xs font-semibold text-slate-900 mb-2">Langkah yang dapat dipertimbangkan</h3>
+                <ol className="space-y-1.5 list-decimal pl-4 text-xs text-slate-700">
+                  {scenarioResult.practical_steps.map((step, index) => <li key={index}>{step}</li>)}
+                </ol>
+              </div>
+            )}
+            <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">{scenarioResult.disclaimer}</p>
           </div>
         )}
       </section>
