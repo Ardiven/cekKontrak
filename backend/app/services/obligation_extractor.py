@@ -227,15 +227,19 @@ class ObligationExtractor:
                 continue
 
             source_text = " ".join(clause_map[number].isi for number in matching_refs)
+            # Pastikan label pihak, kondisi, dan konsekuensi juga punya dukungan teks.
+            verified_party = self._verified_detail(party, source_text)
+            if not verified_party:
+                continue
             try:
                 validated.append(ContractObligation(
-                    party=party,
+                    party=verified_party,
                     kind=kind,
                     description=description,
                     amount=self._verified_detail(raw.get("amount"), source_text),
                     deadline=self._verified_detail(raw.get("deadline"), source_text),
-                    condition=self._optional_text(raw.get("condition")),
-                    consequence=self._optional_text(raw.get("consequence")),
+                    condition=self._verified_detail(raw.get("condition"), source_text),
+                    consequence=self._verified_detail(raw.get("consequence"), source_text),
                     clause_numbers=matching_refs,
                     evidence=evidence,
                 ))
