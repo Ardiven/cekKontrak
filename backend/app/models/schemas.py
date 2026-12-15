@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Literal
 from enum import Enum
 from datetime import datetime
 
@@ -116,3 +116,29 @@ class ChatResponse(BaseModel):
     is_grounded: bool = True
     model_used: str = "heuristic"  # 'gemini', 'groq', or 'heuristic'
     disclaimer: str = "Jawaban didasarkan pada isi kontrak yang dianalisis dan bukan nasihat hukum."
+
+
+class ContractObligation(BaseModel):
+    """Hak atau kewajiban yang diekstrak dari satu atau lebih klausul kontrak."""
+    party: str = Field(description="Pihak yang memiliki hak atau menjalankan kewajiban")
+    kind: Literal["hak", "kewajiban"] = Field(description="Jenis butir yang ditemukan")
+    description: str = Field(description="Ringkasan tindakan atau hak dalam bahasa Indonesia")
+    amount: Optional[str] = Field(default=None, description="Nominal atau nilai yang tertulis dalam kontrak")
+    deadline: Optional[str] = Field(default=None, description="Tenggat atau frekuensi waktu yang tertulis")
+    condition: Optional[str] = Field(default=None, description="Kondisi berlakunya hak atau kewajiban")
+    consequence: Optional[str] = Field(default=None, description="Konsekuensi yang secara eksplisit disebutkan")
+    clause_numbers: List[str] = Field(default_factory=list, description="Nomor pasal sumber")
+    evidence: str = Field(description="Kutipan persis dari teks asli sebagai bukti ekstraksi")
+
+
+class ObligationAnalysisResponse(BaseModel):
+    document_id: str
+    title: str
+    items: List[ContractObligation] = Field(default_factory=list)
+    summary: str
+    analysis_mode: Literal["ai", "sebagian_heuristik", "heuristik"]
+    model_used: str
+    disclaimer: str = (
+        "Ekstraksi ini membantu memahami isi kontrak dan bukan nasihat hukum. "
+        "Periksa kembali kutipan sumber sebelum mengambil keputusan."
+    )
