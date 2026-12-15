@@ -1,10 +1,22 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 
 export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }) {
   const [filter, setFilter] = useState('all'); // 'all', 'merah', 'kuning', 'hijau'
   const [obligations, setObligations] = useState(null);
   const [obligationsLoading, setObligationsLoading] = useState(false);
   const [obligationsError, setObligationsError] = useState('');
+  const [crossClauseAnalysis, setCrossClauseAnalysis] = useState(null);
+  const [crossClauseLoading, setCrossClauseLoading] = useState(false);
+  const [crossClauseError, setCrossClauseError] = useState('');
+
+  useEffect(() => {
+    setObligations(null);
+    setObligationsError('');
+    setObligationsLoading(false);
+    setCrossClauseAnalysis(null);
+    setCrossClauseError('');
+    setCrossClauseLoading(false);
+  }, [doc?.document_id]);
 
   // Sort clauses: Berisiko (merah) -> Perlu teliti (kuning) -> Aman (hijau)
   const sortedClauses = useMemo(() => {
@@ -52,6 +64,26 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
       setObligationsError(error.message || 'Terjadi kendala saat mengekstrak data.');
     } finally {
       setObligationsLoading(false);
+    }
+  };
+
+  const handleAnalyzeCrossClauses = async () => {
+    if (!doc?.document_id || crossClauseLoading) return;
+    setCrossClauseLoading(true);
+    setCrossClauseError('');
+    try {
+      const response = await fetch(`/api/documents/${doc.document_id}/cross-clause-analysis`, {
+        method: 'POST',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || 'Gagal menganalisis hubungan antarpasal.');
+      }
+      setCrossClauseAnalysis(data);
+    } catch (error) {
+      setCrossClauseError(error.message || 'Terjadi kendala saat menganalisis antarpasal.');
+    } finally {
+      setCrossClauseLoading(false);
     }
   };
 
@@ -282,6 +314,122 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
               </div>
             )}
             <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">{obligations.disclaimer}</p>
+          </div>
+        )}
+      </section>
+
+      {/* Cross-Clause Intelligence */}
+      <section className="mb-8 border border-slate-200 rounded-xl p-5 bg-white">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Analisis hubungan antarpasal</h2>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              Bandingkan beberapa pasal untuk menemukan potensi kontradiksi, ketidakseimbangan,
+              ketergantungan, atau ketidakjelasan lintas ketentuan.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleAnalyzeCrossClauses}
+            disabled={crossClauseLoading || (doc.clauses?.length || 0) < 2}
+            className="h-9 px-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white rounded text-xs font-medium transition-colors cursor-pointer shrink-0"
+          >
+            {crossClauseLoading ? 'Membandingkan pasal…' : crossClauseAnalysis ? 'Analisis ulang' : 'Analisis antarpasal'}
+          </button>
+        </div>
+
+        {(doc.clauses?.length || 0) < 2 && (
+          <p className="mt-3 text-xs text-slate-500">Dokumen perlu memiliki minimal dua pasal untuk dianalisis secara lintas pasal.</p>
+        )}
+        {crossClauseError && (
+          <p role="alert" className="mt-3 text-xs text-rose-700">{crossClauseError}</p>
+        )}
+
+        {crossClauseAnalysis && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            {crossClauseAnalysis.analysis_mode !== 'ai' && (
+              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Analisis AI tidak tersedia. Sistem tidak menyimpulkan bahwa kontrak bebas konflik.
+                Periksa hubungan antarpasal secara manual.
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 mb-3">
+              <span><strong className="text-slate-900">{crossClauseAnalysis.finding_count || 0}</strong> temuan</span>
+              <span><strong className="text-slate-900">{crossClauseAnalysis.clauses_reviewed || 0}</strong> pasal dibandingkan</span>
+              <span className="text-slate-400">Model: {crossClauseAnalysis.model_used}</span>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed mb-4">{crossClauseAnalysis.summary}</p>
+
+            {crossClauseAnalysis.notes?.length > 0 && (
+              <ul className="mb-4 space-y-1 text-xs text-amber-800 list-disc pl-4">
+                {crossClauseAnalysis.notes.map((note, index) => <li key={index}>{note}</li>)}
+              </ul>
+            )}
+
+            {!crossClauseAnalysis.findings?.length ? (
+              <p className="text-xs text-slate-500 bg-slate-50 rounded-lg p-3">
+                Belum ada temuan lintas pasal yang dapat ditampilkan dengan bukti yang terverifikasi.
+                Ini bukan jaminan bahwa kontrak bebas dari masalah.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {crossClauseAnalysis.findings.map((finding) => {
+                  const severityMeta = {
+                    tinggi: { label: 'Perlu perhatian tinggi', className: 'bg-rose-50 text-rose-700' },
+                    sedang: { label: 'Perlu diperhatikan', className: 'bg-amber-50 text-amber-800' },
+                    perlu_ditinjau: { label: 'Perlu ditinjau', className: 'bg-slate-100 text-slate-700' },
+                  }[finding.severity] || { label: 'Perlu ditinjau', className: 'bg-slate-100 text-slate-700' };
+                  const categoryLabels = {
+                    kontradiksi: 'Kontradiksi',
+                    ketidakseimbangan: 'Potensi ketidakseimbangan',
+                    ketergantungan: 'Ketergantungan antarpasal',
+                    ketidakjelasan_lintas_pasal: 'Ketidakjelasan lintas pasal',
+                  };
+                  return (
+                    <article key={finding.id} className="rounded-lg border border-slate-200 p-3">
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
+                        <span className={`text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-1 ${severityMeta.className}`}>
+                          {severityMeta.label}
+                        </span>
+                        <span className="text-[10px] text-slate-500">{categoryLabels[finding.category] || finding.category}</span>
+                        {(finding.clause_numbers || []).map((number) => (
+                          <button
+                            key={number}
+                            type="button"
+                            onClick={() => document.getElementById(`clause-card-${number}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                            className="text-[10px] text-accent hover:underline cursor-pointer"
+                          >
+                            Pasal {number}
+                          </button>
+                        ))}
+                      </div>
+                      <h3 className="text-sm font-semibold text-slate-900">{finding.title}</h3>
+                      <p className="text-xs text-slate-700 leading-relaxed mt-2">{finding.explanation}</p>
+                      <div className="mt-3 space-y-2 text-xs">
+                        <div>
+                          <span className="font-semibold text-slate-900">Dampak yang mungkin terjadi: </span>
+                          <span className="text-slate-700">{finding.potential_impact}</span>
+                        </div>
+                        <div>
+                          <span className="font-semibold text-slate-900">Hal yang perlu diklarifikasi: </span>
+                          <span className="text-slate-700">{finding.recommendation}</span>
+                        </div>
+                      </div>
+                      <div className="mt-3 space-y-2">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Bukti dari teks kontrak</div>
+                        {(finding.evidence || []).map((evidence, index) => (
+                          <blockquote key={`${evidence.clause_number}-${index}`} className="border-l-2 border-slate-300 pl-3 text-xs text-slate-600 leading-relaxed">
+                            <span className="font-semibold text-slate-800">Pasal {evidence.clause_number}: </span>
+                            “{evidence.quote}”
+                          </blockquote>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+            <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">{crossClauseAnalysis.disclaimer}</p>
           </div>
         )}
       </section>
