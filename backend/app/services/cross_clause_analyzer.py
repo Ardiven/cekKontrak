@@ -154,8 +154,8 @@ class CrossClauseAnalyzer:
                 llm_service.handle_error(model, str(exc))
 
         notes.append(
-            "Layanan AI tidak tersedia. Sistem tidak membuat kesimpulan otomatis tentang "
-            "ada atau tidaknya konflik antarpasal; periksa pasal-pasal terkait secara manual."
+            "Layanan AI tidak tersedia. Sistem tidak menyimpulkan bahwa kontrak bebas dari "
+            "konflik atau ketidakseimbangan; periksa pasal-pasal terkait secara manual."
         )
         response = self._build_response(
             document=document,
