@@ -553,7 +553,7 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
                         <button
                           key={number}
                           type="button"
-                          onClick={() => document.getElementById(\`clause-card-\${number}\`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                          onClick={() => document.getElementById('clause-card-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
                           className="text-[10px] text-accent hover:underline cursor-pointer"
                         >
                           Pasal {number}
@@ -565,7 +565,7 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
                     <div className="mt-3 space-y-2">
                       <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Dasar dari teks kontrak</div>
                       {(finding.evidence || []).map((evidence, index) => (
-                        <blockquote key={\`\${evidence.clause_number}-\${index}\`} className="border-l-2 border-slate-300 pl-3 text-xs text-slate-600 leading-relaxed">
+                        <blockquote key={evidence.clause_number + '-' + index} className="border-l-2 border-slate-300 pl-3 text-xs text-slate-600 leading-relaxed">
                           <span className="font-semibold text-slate-800">Pasal {evidence.clause_number}: </span>
                           “{evidence.quote}”
                         </blockquote>
