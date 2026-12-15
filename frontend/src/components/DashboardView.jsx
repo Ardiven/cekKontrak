@@ -1,7 +1,30 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 
 export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }) {
   const [filter, setFilter] = useState('all'); // 'all', 'merah', 'kuning', 'hijau'
+  const [obligations, setObligations] = useState(null);
+  const [obligationsLoading, setObligationsLoading] = useState(false);
+  const [obligationsError, setObligationsError] = useState('');
+  const [crossClauseAnalysis, setCrossClauseAnalysis] = useState(null);
+  const [crossClauseLoading, setCrossClauseLoading] = useState(false);
+  const [crossClauseError, setCrossClauseError] = useState('');
+  const [scenarioInput, setScenarioInput] = useState('');
+  const [scenarioResult, setScenarioResult] = useState(null);
+  const [scenarioLoading, setScenarioLoading] = useState(false);
+  const [scenarioError, setScenarioError] = useState('');
+
+  useEffect(() => {
+    setObligations(null);
+    setObligationsError('');
+    setObligationsLoading(false);
+    setCrossClauseAnalysis(null);
+    setCrossClauseError('');
+    setCrossClauseLoading(false);
+    setScenarioInput('');
+    setScenarioResult(null);
+    setScenarioError('');
+    setScenarioLoading(false);
+  }, [doc?.document_id]);
 
   // Sort clauses: Berisiko (merah) -> Perlu teliti (kuning) -> Aman (hijau)
   const sortedClauses = useMemo(() => {
@@ -30,6 +53,71 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
 
   const toggleAccordion = (num) => {
     setOpenMap((prev) => ({ ...prev, [num]: !prev[num] }));
+  };
+
+  const handleExtractObligations = async () => {
+    if (!doc?.document_id || obligationsLoading) return;
+    setObligationsLoading(true);
+    setObligationsError('');
+    try {
+      const response = await fetch(`/api/documents/${doc.document_id}/obligations`, {
+        method: 'POST',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || 'Gagal mengekstrak hak dan kewajiban.');
+      }
+      setObligations(data);
+    } catch (error) {
+      setObligationsError(error.message || 'Terjadi kendala saat mengekstrak data.');
+    } finally {
+      setObligationsLoading(false);
+    }
+  };
+
+  const handleAnalyzeCrossClauses = async () => {
+    if (!doc?.document_id || crossClauseLoading) return;
+    setCrossClauseLoading(true);
+    setCrossClauseError('');
+    try {
+      const response = await fetch(`/api/documents/${doc.document_id}/cross-clause-analysis`, {
+        method: 'POST',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || 'Gagal menganalisis hubungan antarpasal.');
+      }
+      setCrossClauseAnalysis(data);
+    } catch (error) {
+      setCrossClauseError(error.message || 'Terjadi kendala saat menganalisis antarpasal.');
+    } finally {
+      setCrossClauseLoading(false);
+    }
+  };
+
+
+  const handleSimulateScenario = async (event) => {
+    event.preventDefault();
+    if (!doc?.document_id || scenarioLoading || scenarioInput.trim().length < 8) return;
+    setScenarioLoading(true);
+    setScenarioError('');
+    setScenarioResult(null);
+    try {
+      const response = await fetch(`/api/documents/${doc.document_id}/simulate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario: scenarioInput.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || 'Gagal menyimulasikan skenario kontrak.');
+      }
+      setScenarioResult(data);
+    } catch (error) {
+      setScenarioError(error.message || 'Terjadi kendala saat menyimulasikan skenario.');
+    } finally {
+      setScenarioLoading(false);
+    }
   };
 
   if (!doc) return null;
@@ -178,6 +266,337 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
           </span>
         </div>
       </div>
+
+      {/* Contract Obligation Intelligence */}
+      <section className="mb-8 border border-slate-200 rounded-xl p-5 bg-white">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Hak dan kewajiban dalam kontrak</h2>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              Ekstrak siapa yang memiliki hak dan siapa yang harus melakukan sesuatu, beserta nominal,
+              tenggat waktu, kondisi, dan pasal sumbernya.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExtractObligations}
+            disabled={obligationsLoading}
+            className="h-9 px-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white rounded text-xs font-medium transition-colors cursor-pointer shrink-0"
+          >
+            {obligationsLoading ? 'Mengekstrak…' : obligations ? 'Analisis ulang' : 'Ekstrak hak & kewajiban'}
+          </button>
+        </div>
+
+        {obligationsError && (
+          <p role="alert" className="mt-3 text-xs text-rose-700">{obligationsError}</p>
+        )}
+
+        {obligations && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            {obligations.analysis_mode !== 'ai' && (
+              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Hasil ini menggunakan {obligations.analysis_mode === 'heuristik' ? 'pencocokan pola lokal' : 'campuran AI dan pencocokan pola lokal'}.
+                Periksa kembali kutipan dan isi kontrak sebelum mengambil keputusan.
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 mb-3">
+              <span><strong className="text-slate-900">{obligations.items?.filter((item) => item.kind === 'kewajiban').length || 0}</strong> kewajiban</span>
+              <span><strong className="text-slate-900">{obligations.items?.filter((item) => item.kind === 'hak').length || 0}</strong> hak</span>
+              <span className="text-slate-400">Model: {obligations.model_used}</span>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed mb-4">{obligations.summary}</p>
+
+            {!obligations.items?.length ? (
+              <p className="text-xs text-slate-500 bg-slate-50 rounded-lg p-3">
+                Belum ada butir yang berhasil dibuktikan. Ini bukan berarti kontrak tidak memiliki hak atau kewajiban.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {obligations.items.map((item, index) => (
+                  <article key={`${item.kind}-${item.party}-${index}`} className="rounded-lg border border-slate-200 p-3">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                      <span className={`text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-1 ${item.kind === 'hak' ? 'bg-sky-50 text-sky-700' : 'bg-violet-50 text-violet-700'}`}>
+                        {item.kind}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-900">{item.party}</span>
+                      {(item.clause_numbers || []).map((number) => (
+                        <button
+                          key={number}
+                          type="button"
+                          onClick={() => document.getElementById(`clause-card-${number}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                          className="text-[10px] text-accent hover:underline cursor-pointer"
+                        >
+                          Pasal {number}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-sm text-slate-800 leading-relaxed">{item.description}</p>
+                    {(item.amount || item.deadline || item.condition || item.consequence) && (
+                      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 mt-3 text-xs">
+                        {item.amount && <div><dt className="text-slate-500">Nominal</dt><dd className="text-slate-800 font-medium">{item.amount}</dd></div>}
+                        {item.deadline && <div><dt className="text-slate-500">Tenggat waktu</dt><dd className="text-slate-800 font-medium">{item.deadline}</dd></div>}
+                        {item.condition && <div><dt className="text-slate-500">Kondisi</dt><dd className="text-slate-800">{item.condition}</dd></div>}
+                        {item.consequence && <div><dt className="text-slate-500">Konsekuensi</dt><dd className="text-slate-800">{item.consequence}</dd></div>}
+                      </dl>
+                    )}
+                    <blockquote className="mt-3 border-l-2 border-slate-300 pl-3 text-xs text-slate-600 leading-relaxed">
+                      “{item.evidence}”
+                    </blockquote>
+                  </article>
+                ))}
+              </div>
+            )}
+            <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">{obligations.disclaimer}</p>
+          </div>
+        )}
+      </section>
+
+      {/* Cross-Clause Intelligence */}
+      <section className="mb-8 border border-slate-200 rounded-xl p-5 bg-white">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Analisis hubungan antarpasal</h2>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              Bandingkan beberapa pasal untuk menemukan potensi kontradiksi, ketidakseimbangan,
+              ketergantungan, atau ketidakjelasan lintas ketentuan.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleAnalyzeCrossClauses}
+            disabled={crossClauseLoading || (doc.clauses?.length || 0) < 2}
+            className="h-9 px-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white rounded text-xs font-medium transition-colors cursor-pointer shrink-0"
+          >
+            {crossClauseLoading ? 'Membandingkan pasal…' : crossClauseAnalysis ? 'Analisis ulang' : 'Analisis antarpasal'}
+          </button>
+        </div>
+
+        {(doc.clauses?.length || 0) < 2 && (
+          <p className="mt-3 text-xs text-slate-500">Dokumen perlu memiliki minimal dua pasal untuk dianalisis secara lintas pasal.</p>
+        )}
+        {crossClauseError && (
+          <p role="alert" className="mt-3 text-xs text-rose-700">{crossClauseError}</p>
+        )}
+
+        {crossClauseAnalysis && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            {crossClauseAnalysis.analysis_mode !== 'ai' && (
+              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Analisis AI tidak tersedia. Sistem tidak menyimpulkan bahwa kontrak bebas konflik.
+                Periksa hubungan antarpasal secara manual.
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 mb-3">
+              <span><strong className="text-slate-900">{crossClauseAnalysis.finding_count || 0}</strong> temuan</span>
+              <span><strong className="text-slate-900">{crossClauseAnalysis.clauses_reviewed || 0}</strong> pasal dibandingkan</span>
+              <span className="text-slate-400">Model: {crossClauseAnalysis.model_used}</span>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed mb-4">{crossClauseAnalysis.summary}</p>
+
+            {crossClauseAnalysis.notes?.length > 0 && (
+              <ul className="mb-4 space-y-1 text-xs text-amber-800 list-disc pl-4">
+                {crossClauseAnalysis.notes.map((note, index) => <li key={index}>{note}</li>)}
+              </ul>
+            )}
+
+            {!crossClauseAnalysis.findings?.length ? (
+              <p className="text-xs text-slate-500 bg-slate-50 rounded-lg p-3">
+                Belum ada temuan lintas pasal yang dapat ditampilkan dengan bukti yang terverifikasi.
+                Ini bukan jaminan bahwa kontrak bebas dari masalah.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {crossClauseAnalysis.findings.map((finding) => {
+                  const severityMeta = {
+                    tinggi: { label: 'Perlu perhatian tinggi', className: 'bg-rose-50 text-rose-700' },
+                    sedang: { label: 'Perlu diperhatikan', className: 'bg-amber-50 text-amber-800' },
+                    perlu_ditinjau: { label: 'Perlu ditinjau', className: 'bg-slate-100 text-slate-700' },
+                  }[finding.severity] || { label: 'Perlu ditinjau', className: 'bg-slate-100 text-slate-700' };
+                  const categoryLabels = {
+                    kontradiksi: 'Kontradiksi',
+                    ketidakseimbangan: 'Potensi ketidakseimbangan',
+                    ketergantungan: 'Ketergantungan antarpasal',
+                    ketidakjelasan_lintas_pasal: 'Ketidakjelasan lintas pasal',
+                  };
+                  return (
+                    <article key={finding.id} className="rounded-lg border border-slate-200 p-3">
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
+                        <span className={`text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-1 ${severityMeta.className}`}>
+                          {severityMeta.label}
+                        </span>
+                        <span className="text-[10px] text-slate-500">{categoryLabels[finding.category] || finding.category}</span>
+                        {(finding.clause_numbers || []).map((number) => (
+                          <button
+                            key={number}
+                            type="button"
+                            onClick={() => document.getElementById(`clause-card-${number}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                            className="text-[10px] text-accent hover:underline cursor-pointer"
+                          >
+                            Pasal {number}
+                          </button>
+                        ))}
+                      </div>
+                      <h3 className="text-sm font-semibold text-slate-900">{finding.title}</h3>
+                      <p className="text-xs text-slate-700 leading-relaxed mt-2">{finding.explanation}</p>
+                      <div className="mt-3 space-y-2 text-xs">
+                        <div>
+                          <span className="font-semibold text-slate-900">Dampak yang mungkin terjadi: </span>
+                          <span className="text-slate-700">{finding.potential_impact}</span>
+                        </div>
+                        <div>
+                          <span className="font-semibold text-slate-900">Hal yang perlu diklarifikasi: </span>
+                          <span className="text-slate-700">{finding.recommendation}</span>
+                        </div>
+                      </div>
+                      <div className="mt-3 space-y-2">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Bukti dari teks kontrak</div>
+                        {(finding.evidence || []).map((evidence, index) => (
+                          <blockquote key={`${evidence.clause_number}-${index}`} className="border-l-2 border-slate-300 pl-3 text-xs text-slate-600 leading-relaxed">
+                            <span className="font-semibold text-slate-800">Pasal {evidence.clause_number}: </span>
+                            “{evidence.quote}”
+                          </blockquote>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+            <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">{crossClauseAnalysis.disclaimer}</p>
+          </div>
+        )}
+      </section>
+
+
+      {/* Contract Scenario Simulator */}
+      <section className="mb-8 border border-slate-200 rounded-xl p-5 bg-white">
+        <div className="mb-4">
+          <h2 className="text-sm font-semibold text-slate-900">Simulasi skenario kontrak</h2>
+          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+            Tanyakan situasi yang mungkin terjadi. AI akan menelusuri pasal terkait,
+            menjelaskan kemungkinan dampaknya, dan menunjukkan kutipan sumber.
+          </p>
+        </div>
+
+        <form onSubmit={handleSimulateScenario} className="space-y-3">
+          <label htmlFor="scenario-input" className="block text-xs font-medium text-slate-700">
+            Skenario yang ingin disimulasikan
+          </label>
+          <textarea
+            id="scenario-input"
+            value={scenarioInput}
+            onChange={(event) => setScenarioInput(event.target.value)}
+            maxLength={1500}
+            rows={3}
+            minLength={8}
+            placeholder="Contoh: Bagaimana jika saya ingin mengakhiri kontrak sebelum masa sewa berakhir?"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 resize-y"
+            required
+          />
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <span className="text-[11px] text-slate-400">{scenarioInput.length}/1500 karakter</span>
+            <button
+              type="submit"
+              disabled={scenarioLoading || scenarioInput.trim().length < 8}
+              className="h-9 px-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white rounded text-xs font-medium transition-colors cursor-pointer"
+            >
+              {scenarioLoading ? 'Menganalisis skenario…' : 'Simulasikan skenario'}
+            </button>
+          </div>
+        </form>
+
+        {scenarioError && (
+          <p role="alert" className="mt-3 text-xs text-rose-700">{scenarioError}</p>
+        )}
+
+        {scenarioResult && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            {scenarioResult.analysis_mode !== 'ai' && (
+              <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Simulasi AI belum tersedia. Sistem tidak membuat prediksi otomatis.
+                Coba kembali saat layanan AI tersedia.
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 mb-3">
+              <span><strong className="text-slate-900">{scenarioResult.findings?.length || 0}</strong> kemungkinan dampak teridentifikasi</span>
+              <span>{scenarioResult.clauses_considered?.length || 0} pasal dipertimbangkan</span>
+              <span className="text-slate-400">Model: {scenarioResult.model_used}</span>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3 mb-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Skenario</div>
+              <p className="text-xs text-slate-800 leading-relaxed">{scenarioResult.scenario}</p>
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mt-3 mb-1">Interpretasi</div>
+              <p className="text-sm text-slate-800 leading-relaxed">{scenarioResult.interpretation}</p>
+            </div>
+
+            {scenarioResult.notes?.length > 0 && (
+              <ul className="mb-4 space-y-1 text-xs text-amber-800 list-disc pl-4">
+                {scenarioResult.notes.map((note, index) => <li key={index}>{note}</li>)}
+              </ul>
+            )}
+
+            {!scenarioResult.findings?.length ? (
+              <p className="text-xs text-slate-500 bg-slate-50 rounded-lg p-3">
+                Tidak ada dampak yang dapat ditampilkan dengan bukti kutipan terverifikasi.
+                Ini tidak berarti skenario tersebut pasti tidak memiliki konsekuensi.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {scenarioResult.findings.map((finding) => (
+                  <article key={finding.id} className="rounded-lg border border-slate-200 p-3">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                      <span className={finding.certainty === 'ketentuan_tertulis' ? 'text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-1 bg-sky-50 text-sky-700' : 'text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-1 bg-amber-50 text-amber-800'}>
+                        {finding.certainty === 'ketentuan_tertulis' ? 'Tertulis dalam kontrak' : 'Kemungkinan dampak'}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-900">{finding.party}</span>
+                      {(finding.clause_numbers || []).map((number) => (
+                        <button
+                          key={number}
+                          type="button"
+                          onClick={() => document.getElementById('clause-card-' + number)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                          className="text-[10px] text-accent hover:underline cursor-pointer"
+                        >
+                          Pasal {number}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-sm font-semibold text-slate-900">{finding.effect}</p>
+                    <p className="text-xs text-slate-700 leading-relaxed mt-2">{finding.reasoning}</p>
+                    <div className="mt-3 space-y-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Dasar dari teks kontrak</div>
+                      {(finding.evidence || []).map((evidence, index) => (
+                        <blockquote key={evidence.clause_number + '-' + index} className="border-l-2 border-slate-300 pl-3 text-xs text-slate-600 leading-relaxed">
+                          <span className="font-semibold text-slate-800">Pasal {evidence.clause_number}: </span>
+                          “{evidence.quote}”
+                        </blockquote>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {scenarioResult.questions_to_clarify?.length > 0 && (
+              <div className="mt-4">
+                <h3 className="text-xs font-semibold text-slate-900 mb-2">Hal yang perlu diklarifikasi</h3>
+                <ul className="space-y-1.5 list-disc pl-4 text-xs text-slate-700">
+                  {scenarioResult.questions_to_clarify.map((question, index) => <li key={index}>{question}</li>)}
+                </ul>
+              </div>
+            )}
+
+            {scenarioResult.practical_steps?.length > 0 && (
+              <div className="mt-4">
+                <h3 className="text-xs font-semibold text-slate-900 mb-2">Langkah yang dapat dipertimbangkan</h3>
+                <ol className="space-y-1.5 list-decimal pl-4 text-xs text-slate-700">
+                  {scenarioResult.practical_steps.map((step, index) => <li key={index}>{step}</li>)}
+                </ol>
+              </div>
+            )}
+            <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">{scenarioResult.disclaimer}</p>
+          </div>
+        )}
+      </section>
 
       {/* Filter Segmented Control */}
       <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg mb-6 overflow-x-auto">

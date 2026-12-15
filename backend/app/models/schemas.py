@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Literal
 from enum import Enum
 from datetime import datetime
 
@@ -116,3 +116,110 @@ class ChatResponse(BaseModel):
     is_grounded: bool = True
     model_used: str = "heuristic"  # 'gemini', 'groq', or 'heuristic'
     disclaimer: str = "Jawaban didasarkan pada isi kontrak yang dianalisis dan bukan nasihat hukum."
+
+
+class ContractObligation(BaseModel):
+    """Hak atau kewajiban yang diekstrak dari satu atau lebih klausul kontrak."""
+    party: str = Field(description="Pihak yang memiliki hak atau menjalankan kewajiban")
+    kind: Literal["hak", "kewajiban"] = Field(description="Jenis butir yang ditemukan")
+    description: str = Field(description="Ringkasan tindakan atau hak dalam bahasa Indonesia")
+    amount: Optional[str] = Field(default=None, description="Nominal atau nilai yang tertulis dalam kontrak")
+    deadline: Optional[str] = Field(default=None, description="Tenggat atau frekuensi waktu yang tertulis")
+    condition: Optional[str] = Field(default=None, description="Kondisi berlakunya hak atau kewajiban")
+    consequence: Optional[str] = Field(default=None, description="Konsekuensi yang secara eksplisit disebutkan")
+    clause_numbers: List[str] = Field(default_factory=list, description="Nomor pasal sumber")
+    evidence: str = Field(description="Kutipan persis dari teks asli sebagai bukti ekstraksi")
+
+
+class ObligationAnalysisResponse(BaseModel):
+    document_id: str
+    title: str
+    items: List[ContractObligation] = Field(default_factory=list)
+    summary: str
+    analysis_mode: Literal["ai", "sebagian_heuristik", "heuristik"]
+    model_used: str
+    disclaimer: str = (
+        "Ekstraksi ini membantu memahami isi kontrak dan bukan nasihat hukum. "
+        "Periksa kembali kutipan sumber sebelum mengambil keputusan."
+    )
+
+
+class CrossClauseEvidence(BaseModel):
+    clause_number: str = Field(description="Nomor pasal tempat kutipan ditemukan")
+    quote: str = Field(description="Kutipan verbatim dari teks asli pasal")
+
+
+class CrossClauseFinding(BaseModel):
+    id: str
+    category: Literal[
+        "kontradiksi",
+        "ketidakseimbangan",
+        "ketergantungan",
+        "ketidakjelasan_lintas_pasal",
+    ]
+    severity: Literal["tinggi", "sedang", "perlu_ditinjau"]
+    title: str
+    explanation: str
+    potential_impact: str
+    recommendation: str
+    clause_numbers: List[str] = Field(default_factory=list)
+    evidence: List[CrossClauseEvidence] = Field(default_factory=list)
+
+
+class CrossClauseAnalysisResponse(BaseModel):
+    document_id: str
+    title: str
+    clauses_reviewed: int
+    obligations_used: int = 0
+    finding_count: int
+    findings: List[CrossClauseFinding] = Field(default_factory=list)
+    summary: str
+    analysis_mode: Literal["ai", "heuristik"]
+    model_used: str
+    notes: List[str] = Field(default_factory=list)
+    disclaimer: str = (
+        "Analisis hubungan antarpasal bersifat edukatif, bukan nasihat hukum. "
+        "Periksa kembali seluruh ketentuan dan konsultasikan kepada ahli hukum untuk keputusan penting."
+    )
+
+
+class ScenarioSimulationRequest(BaseModel):
+    scenario: str = Field(
+        ...,
+        min_length=8,
+        max_length=1500,
+        description="Situasi atau skenario yang ingin disimulasikan berdasarkan kontrak",
+    )
+
+
+class ScenarioEvidence(BaseModel):
+    clause_number: str = Field(description="Nomor pasal sumber kutipan")
+    quote: str = Field(description="Kutipan persis dari teks pasal asli")
+
+
+class ScenarioFinding(BaseModel):
+    id: str
+    party: str = Field(description="Pihak yang paling terdampak, jika dapat diidentifikasi")
+    certainty: Literal["ketentuan_tertulis", "kemungkinan_dampak"]
+    effect: str = Field(description="Dampak skenario yang didukung ketentuan kontrak")
+    reasoning: str = Field(description="Penjelasan hubungan skenario dengan ketentuan yang dikutip")
+    clause_numbers: List[str] = Field(default_factory=list)
+    evidence: List[ScenarioEvidence] = Field(default_factory=list)
+
+
+class ScenarioSimulationResponse(BaseModel):
+    document_id: str
+    title: str
+    scenario: str
+    interpretation: str
+    findings: List[ScenarioFinding] = Field(default_factory=list)
+    questions_to_clarify: List[str] = Field(default_factory=list)
+    practical_steps: List[str] = Field(default_factory=list)
+    clauses_considered: List[str] = Field(default_factory=list)
+    analysis_mode: Literal["ai", "tidak_tersedia"]
+    model_used: str
+    notes: List[str] = Field(default_factory=list)
+    disclaimer: str = (
+        "Simulasi ini merupakan ilustrasi edukatif berdasarkan teks kontrak yang tersedia, "
+        "bukan prediksi pasti atau nasihat hukum. Hasilnya tidak menggantikan penilaian ahli hukum."
+    )
