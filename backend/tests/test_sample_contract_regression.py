@@ -143,11 +143,11 @@ def test_mvp1_accepts_sample_obligation_only_with_source_evidence(
 
 def test_mvp1_drops_unverified_amount_and_deadline_from_sample_obligation():
     clauses, _ = _sample_clauses("sewa_kos")
-    source_clause = clauses["2"]
+    source_clause = clauses["3"]
     extractor = ObligationExtractor()
     evidence = (
-        "Biaya sewa ditetapkan sebesar Rp 1.500.000,- (Satu Juta Lima Ratus "
-        "Ribu Rupiah) per bulan, wajib dibayarkan selambat-lambatnya tanggal 5 setiap bulannya."
+        "Pihak Kedua wajib menyerahkan uang deposit sebesar Rp 1.500.000,- "
+        "pada saat penandatanganan perjanjian."
     )
 
     items = extractor._validate_items(
@@ -155,9 +155,9 @@ def test_mvp1_drops_unverified_amount_and_deadline_from_sample_obligation():
             {
                 "party": "Pihak Kedua",
                 "kind": "kewajiban",
-                "description": "Membayar biaya sewa bulanan.",
+                "description": "Menyerahkan uang deposit.",
                 "amount": "Rp 500.000",
-                "deadline": "tanggal 20 setiap bulan",
+                "deadline": "tanggal 20",
                 "condition": None,
                 "consequence": None,
                 "clause_numbers": ["2"],
