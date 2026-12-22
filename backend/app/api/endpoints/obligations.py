@@ -14,7 +14,7 @@ router = APIRouter()
 async def extract_document_obligations(doc_id: str):
     """
     Ekstrak hak dan kewajiban dari klausul-klausul dokumen yang sudah dianalisis.
-    Analisis dilakukan saat diminta dan hasilnya di-cache dalam memori proses.
+    Analisis dilakukan saat diminta; hasil AI disimpan di cache (memori + SQLite).
     """
     document = storage_service.get_by_id(doc_id)
     if not document:

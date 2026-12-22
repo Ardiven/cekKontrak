@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     LLM_PARALLEL_BATCHES: int = 3
     # Model yang membalas 503 (sedang sibuk) dilewati selama sekian detik
     LLM_BUSY_COOLDOWN: int = 120
+    # Batas waktu satu request ke AI. Lewat dari ini dianggap gagal dan sistem pindah ke model cadangan
+    # (mencegah tombol "Menganalisis..." berputar tanpa akhir bila koneksi ke Gemini menggantung).
+    LLM_TIMEOUT_SECONDS: int = 45
+    # Batas giliran pemakaian alat oleh agen simulasi skenario (setiap giliran = 1 request LLM)
+    SCENARIO_AGENT_MAX_STEPS: int = 3
 
     # Local Storage
     DATABASE_PATH: str = "cekkontrak.db"

@@ -35,6 +35,13 @@ Aplikasi web publik yang membantu masyarakat awam — terutama mahasiswa, pekerj
 | 8 | **Multi-LLM Resilience** | Gemini → Gemini Flash-Lite → Groq → Heuristic fallback, tanpa downtime |
 | 9 | **Badge Model AI** | Setiap jawaban chatbot menampilkan model yang digunakan (Gemini / Groq / Heuristic) |
 | 10 | **4 Contoh Kontrak Nyata** | Sewa Kos, Kerja Magang, Pinjaman Dana, S&K Aplikasi — langsung coba 1 klik |
+| 11 | **Contract Obligation Intelligence** | Hak & kewajiban per pihak (nominal, tenggat, penalti) dengan kutipan sumber terverifikasi |
+| 12 | **Cross-Clause Intelligence** | Kontradiksi / ketidakseimbangan antarpasal, setiap temuan mengutip pasal-pasal terkait |
+| 13 | **Contract Scenario Simulator (AI Agent)** | Agen memakai alat `cari_pasal`, `baca_pasal`, `lihat_kewajiban`, `hitung` untuk menjawab "bagaimana jika…"; angka dihitung ulang oleh sistem, langkah agen ditampilkan |
+| 14 | **Cache Fitur Persisten** | Hasil AI ketiga fitur di atas disimpan di SQLite (`feature_cache`) sehingga tidak dianalisis ulang setelah server restart |
+| 15 | **Revisi Kontrak (Draf Baru)** | Tombol **Setuju** di samping saran revisi: AI menulis ulang pasal dengan saran tersebut ke draf baru. Tambah pasal (tulis sendiri atau disusun AI dari instruksi) yang langsung ditelaah risikonya, ubah/hapus pasal, Batalkan, Kembalikan ke asli, Rapikan nomor |
+| 16 | **Edit Kontrak lewat Chat AI** | Mode "Edit kontrak dengan AI" di Tanya AI dan di halaman Revisi: AI mengusulkan ubah/tambah/hapus pasal, dan usulan baru diterapkan setelah pengguna menekan Setuju |
+| 17 | **Unduh Kontrak Hasil Revisi** | Word (.docx), PDF, atau teks; opsi menandai pasal yang diubah/ditambahkan |
 
 ---
 
@@ -355,6 +362,8 @@ cd frontend && npm install && npm run build && cd ..
 | `GEMINI_EMBEDDING_MODEL` | Tidak | `gemini-embedding-001` | Model embedding untuk RAG chatbot |
 | `GEMINI_FALLBACK_MODEL` | Tidak | `gemini-3.5-flash-lite` | Model Gemini cadangan saat model utama sibuk/kena limit |
 | `LLM_BATCH_SIZE` | Tidak | `15` | Jumlah pasal per 1 request AI (hemat kuota gratis) |
+| `LLM_TIMEOUT_SECONDS` | Tidak | `45` | Batas waktu satu request AI; lewat dari ini pindah ke model cadangan |
+| `SCENARIO_AGENT_MAX_STEPS` | Tidak | `3` | Batas giliran pemakaian alat oleh agen simulasi (1 giliran = 1 request LLM) |
 | `GROQ_API_KEY` | Opsional* | - | API key Groq (fallback LLM) |
 | `GROQ_MODEL` | Tidak | `openai/gpt-oss-120b` | Nama model Groq |
 | `DATABASE_PATH` | Tidak | `cekkontrak.db` | Path file SQLite |
@@ -370,11 +379,11 @@ cd frontend && npm install && npm run build && cd ..
 Semua modul sudah dilengkapi unit & integration tests:
 
 ```powershell
-# Dari folder root cekKontrak/
-.venv\Scripts\pytest.exe -o pythonpath=. backend\tests\test_backend.py -v
+# Dari folder root cekKontrak/ (venv aktif)
+python -m pytest -o pythonpath=. backend\tests -v
 ```
 
-Hasil yang diharapkan: **8 passed** ✅
+Hasil yang diharapkan: **53 passed** ✅ (setiap test memakai database SQLite sementara, lihat `backend/tests/conftest.py`)
 
 Modul yang ditest:
 - `clause_segmenter` — parsing pasal
@@ -383,6 +392,8 @@ Modul yang ditest:
 - `llm_service` heuristic fallback
 - `rag_service` grounded answer & citation extractor
 - API caching (hash deduplication)
+- `obligation_extractor`, `cross_clause_analyzer` — validasi bukti kutipan & fallback
+- `scenario_simulator` + `scenario_tools` — loop agen, kalkulator aman, batas langkah, pergantian model, cache persisten
 
 ---
 
@@ -394,6 +405,18 @@ Modul yang ditest:
 | `POST` | `/api/analyze/json` | Analisis kontrak via teks JSON |
 | `GET` | `/api/documents/{doc_id}` | Ambil detail hasil analisis |
 | `POST` | `/api/documents/{doc_id}/chat` | Tanya chatbot RAG tentang kontrak |
+| `POST` | `/api/documents/{doc_id}/obligations` | Ekstraksi hak & kewajiban per pihak |
+| `POST` | `/api/documents/{doc_id}/cross-clause-analysis` | Analisis hubungan antarpasal |
+| `POST` | `/api/documents/{doc_id}/simulate` | Simulasi skenario oleh agen AI (body: `{"scenario": "..."}`) |
+| `GET` | `/api/documents/{doc_id}/draft` | Draf revisi kontrak (dibuat dari kontrak asli bila belum ada) |
+| `POST` | `/api/documents/{doc_id}/draft/apply-suggestion` | Tombol Setuju: terapkan saran revisi (body: `{"nomor_pasal": "3"}` atau `{"clause_id": "p2"}`) |
+| `POST` | `/api/documents/{doc_id}/draft/clauses` | Tambah pasal (body: `{"isi": "..."}` atau `{"instruksi": "..."}`, opsional `judul`, `setelah_id`) |
+| `PUT` / `DELETE` | `/api/documents/{doc_id}/draft/clauses/{clause_id}` | Ubah / hapus pasal di draf |
+| `POST` | `/api/documents/{doc_id}/draft/clauses/{clause_id}/review` | Telaah ulang risiko pasal di draf |
+| `POST` | `/api/documents/{doc_id}/draft/undo` · `/reset` · `/renumber` | Batalkan, kembalikan ke asli, rapikan nomor |
+| `POST` | `/api/documents/{doc_id}/draft/assistant` | Chat AI untuk mengedit; mengembalikan usulan yang belum diterapkan |
+| `POST` | `/api/documents/{doc_id}/draft/operations` | Terapkan usulan asisten yang disetujui |
+| `GET` | `/api/documents/{doc_id}/draft/download?format=docx\|pdf\|txt&tandai=true` | Unduh kontrak hasil revisi |
 | `GET` | `/api/documents/{doc_id}/export` | Download laporan PDF |
 | `GET` | `/api/samples` | Ambil daftar & teks contoh kontrak bawaan |
 | `GET` | `/api/health` | Health check backend |

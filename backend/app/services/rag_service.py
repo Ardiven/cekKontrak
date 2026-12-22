@@ -1,3 +1,4 @@
+import asyncio
 import re
 import zlib
 import logging
@@ -25,7 +26,8 @@ class RAGService:
         self.client: Optional[genai.Client] = None
         if settings.GEMINI_API_KEY:
             try:
-                self.client = genai.Client(api_key=settings.GEMINI_API_KEY)
+                from backend.app.services.llm_service import make_gemini_client
+                self.client = make_gemini_client(settings.GEMINI_API_KEY)
             except Exception as e:
                 logger.error(f"Failed to configure Gemini client for RAG: {e}")
 
@@ -136,10 +138,13 @@ class RAGService:
                     config = types.GenerateContentConfig(
                         system_instruction=system_prompt
                     )
-                    response = await self.client.aio.models.generate_content(
-                        model=model,
-                        contents=user_prompt,
-                        config=config
+                    response = await asyncio.wait_for(
+                        self.client.aio.models.generate_content(
+                            model=model,
+                            contents=user_prompt,
+                            config=config
+                        ),
+                        timeout=settings.LLM_TIMEOUT_SECONDS,
                     )
                     reply = (response.text or "").strip()
                     cited = self._extract_cited_clauses(reply, relevant_clauses)
@@ -169,7 +174,7 @@ class RAGService:
                     ],
                     "temperature": 0.2
                 }
-                async with httpx.AsyncClient(timeout=60.0) as client:
+                async with httpx.AsyncClient(timeout=float(settings.LLM_TIMEOUT_SECONDS)) as client:
                     resp = await client.post(url, json=payload, headers=headers)
                     if resp.status_code >= 400:
                         raise RuntimeError(f"Groq {resp.status_code} (model '{settings.GROQ_MODEL}'): {resp.text[:300]}")
