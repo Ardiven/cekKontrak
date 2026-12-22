@@ -1,7 +1,24 @@
 import React, { useState, useRef, useEffect } from 'react';
 import MarkdownRenderer from './MarkdownRenderer';
+import RevisionChat from './RevisionChat';
 
-export default function TanyaView({ doc, onBackToDashboard, onHighlightClause }) {
+// Pesan yang jelas meminta perubahan pasal otomatis diarahkan ke asisten revisi
+const EDIT_INTENT = /\b(ubah|ubahlah|ganti|revisi|perbaiki|perbaikin|tambah|tambahkan|tambahin|hapus|hapuskan|buang|buatkan|susun|sunting|edit|tulis ulang)\b[^.?!]*\bpasal\b|\bpasal\b[^.?!]*\b(diubah|diganti|direvisi|diperbaiki|ditambah|ditambahkan|dihapus|dibuang)\b/i;
+
+export default function TanyaView({
+  doc,
+  onBackToDashboard,
+  onHighlightClause,
+  mode = 'tanya',
+  onModeChange,
+  onEditRequest,
+  revMessages = [],
+  revSending = false,
+  onSendRevision,
+  onResolveOperation,
+  draftBusy,
+  onOpenRevision,
+}) {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
@@ -22,6 +39,11 @@ export default function TanyaView({ doc, onBackToDashboard, onHighlightClause })
   const handleSend = async (queryText) => {
     const text = queryText || input.trim();
     if (!text || isSending || !doc) return;
+    if (onEditRequest && EDIT_INTENT.test(text)) {
+      if (!queryText) setInput('');
+      onEditRequest(text);
+      return;
+    }
 
     const userMsg = { role: 'user', content: text };
     setMessages((prev) => [...prev, userMsg]);
@@ -112,6 +134,41 @@ export default function TanyaView({ doc, onBackToDashboard, onHighlightClause })
         </button>
       </div>
 
+      {/* Pilihan mode: tanya isi kontrak atau minta AI mengedit pasal */}
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
+        <div className="inline-flex rounded border border-slate-200 p-0.5 text-xs" role="tablist">
+          {[['tanya', 'Tanya isi kontrak'], ['edit', 'Edit kontrak dengan AI']].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={mode === key}
+              onClick={() => onModeChange && onModeChange(key)}
+              className={`px-3 py-1.5 rounded cursor-pointer ${mode === key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {mode === 'edit' && onOpenRevision && (
+          <button type="button" onClick={onOpenRevision} className="text-xs text-accent font-medium hover:underline cursor-pointer">
+            Lihat draf & unduh →
+          </button>
+        )}
+      </div>
+
+      {mode === 'edit' ? (
+        <div className="max-w-2xl mx-auto">
+          <RevisionChat
+            messages={revMessages}
+            sending={revSending}
+            onSend={onSendRevision}
+            onResolve={onResolveOperation}
+            draftBusy={draftBusy}
+          />
+        </div>
+      ) : (
+      <>
       {/* Main 2-Column Grid (lg) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
@@ -256,6 +313,8 @@ export default function TanyaView({ doc, onBackToDashboard, onHighlightClause })
         )}
 
       </div>
+      </>
+      )}
 
     </div>
   );

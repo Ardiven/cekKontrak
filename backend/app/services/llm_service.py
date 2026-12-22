@@ -13,6 +13,19 @@ from backend.app.core.prompts import SYSTEM_ANALYZE_CLAUSE_PROMPT, BATCH_OUTPUT_
 from backend.app.models.schemas import RiskLevel
 
 logger = logging.getLogger(__name__)
+# Logger uvicorn tampil di terminal server, sehingga progres analisis AI terlihat.
+progress_log = logging.getLogger("uvicorn.error")
+
+
+def make_gemini_client(api_key: str) -> "genai.Client":
+    """Client Gemini dengan batas waktu HTTP agar request tidak menggantung selamanya."""
+    try:
+        return genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=settings.LLM_TIMEOUT_SECONDS * 1000),
+        )
+    except Exception:  # versi SDK lama tanpa HttpOptions(timeout)
+        return genai.Client(api_key=api_key)
 
 
 class LLMService:
@@ -25,7 +38,7 @@ class LLMService:
         
         if settings.GEMINI_API_KEY:
             try:
-                self.client = genai.Client(api_key=settings.GEMINI_API_KEY)
+                self.client = make_gemini_client(settings.GEMINI_API_KEY)
                 self.gemini_ready = True
             except Exception as e:
                 logger.error(f"Failed to configure Gemini: {e}")
@@ -84,11 +97,17 @@ class LLMService:
             system_instruction=system_prompt,
             response_mime_type="application/json"
         )
-        response = await self.client.aio.models.generate_content(
-            model=model or settings.GEMINI_MODEL,
-            contents=prompt,
-            config=config
-        )
+        try:
+            response = await asyncio.wait_for(
+                self.client.aio.models.generate_content(
+                    model=model or settings.GEMINI_MODEL,
+                    contents=prompt,
+                    config=config
+                ),
+                timeout=settings.LLM_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            raise RuntimeError(f"TIMEOUT: tidak ada balasan dari {model or settings.GEMINI_MODEL} dalam {settings.LLM_TIMEOUT_SECONDS} detik")
         return response.text or ""
 
     async def _call_groq(self, prompt: str, system_prompt: str = SYSTEM_ANALYZE_CLAUSE_PROMPT) -> str:
@@ -106,7 +125,7 @@ class LLMService:
             "response_format": {"type": "json_object"},
             "temperature": 0.2
         }
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=float(settings.LLM_TIMEOUT_SECONDS)) as client:
             resp = await client.post(url, json=payload, headers=headers)
             if resp.status_code >= 400:
                 # Tampilkan pesan asli Groq (mis. "model ... does not exist") agar mudah dilacak
@@ -192,7 +211,7 @@ class LLMService:
         """Catat error model. Return lama tunggu sebelum mencoba model yang sama, atau None = pindah model."""
         wait = self._retry_wait(msg)
         if wait is None:
-            if "503" in msg or "UNAVAILABLE" in msg:
+            if "503" in msg or "UNAVAILABLE" in msg or "TIMEOUT" in msg:
                 self.mark_unavailable(model, settings.LLM_BUSY_COOLDOWN)
             else:
                 m = re.search(r"retry in ([0-9.]+)s", msg)
@@ -217,6 +236,7 @@ class LLMService:
             if not self.is_available(model):
                 continue  # baru saja ditandai sibuk oleh batch lain
             prompt = self._build_batch_prompt(clauses, pending)
+            progress_log.info("AI: menganalisis %d pasal dengan %s/%s ...", len(pending), provider, model)
             for attempt in range(2):
                 try:
                     if provider == "gemini":

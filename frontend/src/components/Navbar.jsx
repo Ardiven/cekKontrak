@@ -6,6 +6,7 @@ export default function Navbar({ currentView, setView }) {
   const navLinks = [
     { key: 'analisis', label: 'Analisis' },
     { key: 'tanya', label: 'Tanya AI' },
+    { key: 'revisi', label: 'Revisi' },
     { key: 'riwayat', label: 'Riwayat' },
   ];
 

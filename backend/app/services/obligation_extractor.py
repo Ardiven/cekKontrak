@@ -13,6 +13,7 @@ from backend.app.models.schemas import (
     ObligationAnalysisResponse,
 )
 from backend.app.services.llm_service import llm_service
+from backend.app.services.feature_cache import FeatureCache
 
 logger = logging.getLogger(__name__)
 
@@ -83,20 +84,19 @@ class ObligationExtractor:
     """Ekstraksi hak/kewajiban berbasis LLM dengan validasi bukti dan fallback lokal."""
 
     def __init__(self):
-        self._cache: Dict[Tuple[str, str], ObligationAnalysisResponse] = {}
+        self._cache = FeatureCache("obligations", ObligationAnalysisResponse)
 
     async def extract_document(
         self, document: DocumentAnalysisResponse
     ) -> ObligationAnalysisResponse:
         signature = self._signature(document.clauses)
         cache_key = (document.document_id, signature)
-        if cache_key in self._cache:
-            return self._cache[cache_key]
+        cached = self._cache.get(*cache_key)
+        if cached:
+            return cached
 
         if not document.clauses:
-            response = self._response(document, [], "heuristik", "heuristic")
-            self._remember(cache_key, response)
-            return response
+            return self._response(document, [], "heuristik", "heuristic")
 
         batch_size = max(1, settings.LLM_BATCH_SIZE)
         batches = [
@@ -370,9 +370,10 @@ class ObligationExtractor:
     def _remember(
         self, key: Tuple[str, str], response: ObligationAnalysisResponse
     ) -> None:
-        self._cache[key] = response
-        if len(self._cache) > 100:
-            self._cache.pop(next(iter(self._cache)))
+        # Hasil AI disimpan permanen (memori + SQLite). Hasil cadangan tidak di-cache
+        # agar permintaan berikutnya dapat mencoba AI lagi.
+        if response.analysis_mode == "ai":
+            self._cache.put(*key, response, persist=True)
 
 
 obligation_extractor = ObligationExtractor()

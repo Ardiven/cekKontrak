@@ -1,6 +1,15 @@
 import React, { useState, useMemo, useEffect } from 'react';
 
-export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }) {
+export default function DashboardView({
+  doc,
+  onOpenChat,
+  onNewAnalysis,
+  onCopy,
+  draft,
+  draftBusy,
+  onApproveSuggestion,
+  onOpenRevision,
+}) {
   const [filter, setFilter] = useState('all'); // 'all', 'merah', 'kuning', 'hijau'
   const [obligations, setObligations] = useState(null);
   const [obligationsLoading, setObligationsLoading] = useState(false);
@@ -215,6 +224,13 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
             </button>
             <button
               type="button"
+              onClick={onOpenRevision}
+              className="h-9 px-3 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded text-xs font-medium transition-colors cursor-pointer"
+            >
+              Revisi kontrak
+            </button>
+            <button
+              type="button"
               onClick={onOpenChat}
               className="h-9 px-3 bg-accent hover:bg-accent-hover text-white rounded text-xs font-medium transition-colors cursor-pointer"
             >
@@ -223,6 +239,22 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
           </div>
         </div>
       </div>
+
+      {/* Ringkasan draf revisi (fitur modifikasi kontrak) */}
+      {draft && (draft.changes?.length || 0) > 0 && (
+        <div className="mb-6 flex items-center justify-between gap-3 rounded-lg border border-accent/30 bg-accent/5 px-4 py-3 text-sm">
+          <span className="text-slate-800">
+            Draf revisi berisi{' '}
+            <strong>
+              {draft.clauses.filter((x) => x.status !== 'asli').length + (draft.deleted_original?.length || 0)} perubahan
+            </strong>
+            . Lanjutkan menyunting atau unduh kontrak barunya.
+          </span>
+          <button type="button" onClick={onOpenRevision} className="text-accent font-medium hover:underline cursor-pointer shrink-0">
+            Buka draf →
+          </button>
+        </div>
+      )}
 
       {/* Score Block */}
       <div className="border-t border-slate-200 pt-6 mb-6">
@@ -473,8 +505,8 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
         <div className="mb-4">
           <h2 className="text-sm font-semibold text-slate-900">Simulasi skenario kontrak</h2>
           <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-            Tanyakan situasi yang mungkin terjadi. AI akan menelusuri pasal terkait,
-            menjelaskan kemungkinan dampaknya, dan menunjukkan kutipan sumber.
+            Tanyakan situasi yang mungkin terjadi. Agen AI akan mencari dan membaca pasal terkait,
+            menghitung angka dengan kalkulator, lalu menjelaskan kemungkinan dampaknya beserta kutipan sumber.
           </p>
         </div>
 
@@ -493,6 +525,22 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
             className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 resize-y"
             required
           />
+          <div className="flex flex-wrap gap-2">
+            {[
+              'Bagaimana jika saya mengakhiri kontrak sebelum masa perjanjian berakhir?',
+              'Bagaimana jika saya terlambat membayar selama 10 hari?',
+              'Bagaimana jika fasilitas atau barang rusak selama masa kontrak?',
+            ].map((example) => (
+              <button
+                key={example}
+                type="button"
+                onClick={() => setScenarioInput(example)}
+                className="text-[11px] px-2.5 py-1 rounded-full border border-slate-200 text-slate-600 hover:border-accent hover:text-accent cursor-pointer"
+              >
+                {example.replace('Bagaimana jika ', '').replace('?', '')}
+              </button>
+            ))}
+          </div>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <span className="text-[11px] text-slate-400">{scenarioInput.length}/1500 karakter</span>
             <button
@@ -500,7 +548,7 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
               disabled={scenarioLoading || scenarioInput.trim().length < 8}
               className="h-9 px-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white rounded text-xs font-medium transition-colors cursor-pointer"
             >
-              {scenarioLoading ? 'Menganalisis skenario…' : 'Simulasikan skenario'}
+              {scenarioLoading ? 'Agen sedang menelusuri pasal…' : 'Simulasikan skenario'}
             </button>
           </div>
         </form>
@@ -519,7 +567,8 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
             )}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 mb-3">
               <span><strong className="text-slate-900">{scenarioResult.findings?.length || 0}</strong> kemungkinan dampak teridentifikasi</span>
-              <span>{scenarioResult.clauses_considered?.length || 0} pasal dipertimbangkan</span>
+              <span>{scenarioResult.clauses_considered?.length || 0} pasal dibaca</span>
+              <span>{scenarioResult.agent_steps?.length || 0} langkah agen</span>
               <span className="text-slate-400">Model: {scenarioResult.model_used}</span>
             </div>
             <div className="rounded-lg bg-slate-50 p-3 mb-4">
@@ -528,6 +577,48 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
               <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mt-3 mb-1">Interpretasi</div>
               <p className="text-sm text-slate-800 leading-relaxed">{scenarioResult.interpretation}</p>
             </div>
+
+            {scenarioResult.calculations?.length > 0 && (
+              <div className="mb-4 rounded-lg border border-sky-100 bg-sky-50/60 p-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-sky-800 mb-2">
+                  Perhitungan (dihitung ulang oleh sistem, bukan oleh AI)
+                </div>
+                <ul className="space-y-1.5">
+                  {scenarioResult.calculations.map((calc, index) => (
+                    <li key={index} className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-slate-700">
+                      <span>
+                        {calc.description}
+                        {calc.clause_numbers?.length > 0 && (
+                          <span className="text-slate-400"> · Pasal {calc.clause_numbers.join(', ')}</span>
+                        )}
+                      </span>
+                      <span className="font-mono text-slate-900">
+                        {calc.expression} = <strong>{calc.result_text}</strong>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {scenarioResult.agent_steps?.length > 0 && (
+              <details className="mb-4 rounded-lg border border-slate-200 p-3">
+                <summary className="text-xs font-semibold text-slate-800 cursor-pointer">
+                  Langkah agen ({scenarioResult.agent_steps.length} pemanggilan alat)
+                </summary>
+                <ol className="mt-2 space-y-1.5">
+                  {scenarioResult.agent_steps.map((step, index) => (
+                    <li key={index} className="text-xs text-slate-600 leading-relaxed">
+                      <span className="text-slate-400">Giliran {step.step} · </span>
+                      <span className="font-mono text-slate-900">{step.tool}</span>
+                      {step.input && <span className="font-mono">({step.input})</span>}
+                      <span className="text-slate-400"> → </span>
+                      {step.output}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
 
             {scenarioResult.notes?.length > 0 && (
               <ul className="mb-4 space-y-1 text-xs text-amber-800 list-disc pl-4">
@@ -748,23 +839,56 @@ export default function DashboardView({ doc, onOpenChat, onNewAnalysis, onCopy }
                     )}
 
                     {/* 4. Usulan Revisi (Kotak bg-subtle + Tombol Salin) */}
-                    {c.saran_revisi && (
-                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="text-xs font-semibold text-slate-900">Usulan revisi</span>
-                          <button
-                            type="button"
-                            onClick={() => onCopy(c.saran_revisi)}
-                            className="text-xs font-medium text-accent hover:underline cursor-pointer"
-                          >
-                            Salin
-                          </button>
+                    {c.saran_revisi && (() => {
+                      const approved = draft?.applied_suggestions?.includes(c.nomor_pasal);
+                      const removed = draft?.deleted_original?.includes(c.nomor_pasal);
+                      const applying = draftBusy === `saran-asal:${c.nomor_pasal}`;
+                      return (
+                        <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-col sm:flex-row sm:items-start gap-3">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-3 mb-1.5">
+                              <span className="text-xs font-semibold text-slate-900">Usulan revisi</span>
+                              <button
+                                type="button"
+                                onClick={() => onCopy(c.saran_revisi)}
+                                className="text-xs font-medium text-accent hover:underline cursor-pointer"
+                              >
+                                Salin
+                              </button>
+                            </div>
+                            <p className="text-sm text-slate-800 leading-relaxed italic">
+                              "{c.saran_revisi}"
+                            </p>
+                          </div>
+                          <div className="shrink-0 sm:w-32 flex sm:flex-col sm:items-stretch items-center gap-2">
+                            {approved ? (
+                              <>
+                                <span className="text-xs font-semibold text-emerald-700">✓ Disetujui</span>
+                                <button
+                                  type="button"
+                                  onClick={onOpenRevision}
+                                  className="text-xs text-accent hover:underline cursor-pointer text-left"
+                                >
+                                  Lihat di draf →
+                                </button>
+                              </>
+                            ) : removed ? (
+                              <span className="text-xs text-slate-500">Pasal dihapus dari draf</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onApproveSuggestion(c.nomor_pasal)}
+                                disabled={!draft || !!draftBusy}
+                                title="AI menulis ulang pasal ini dengan saran tersebut ke draf kontrak baru"
+                                className="h-8 px-3 bg-accent hover:bg-accent-hover text-white rounded text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {applying ? 'Menerapkan…' : 'Setuju'}
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <p className="text-sm text-slate-800 leading-relaxed italic">
-                          "{c.saran_revisi}"
-                        </p>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                   </div>
                 )}

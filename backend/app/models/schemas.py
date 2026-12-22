@@ -207,6 +207,21 @@ class ScenarioFinding(BaseModel):
     evidence: List[ScenarioEvidence] = Field(default_factory=list)
 
 
+class ScenarioAgentStep(BaseModel):
+    step: int = Field(description="Giliran agen ke-berapa")
+    tool: str = Field(description="Nama alat yang dipanggil agen")
+    input: str = Field(default="", description="Argumen alat (ringkas)")
+    output: str = Field(default="", description="Ringkasan hasil alat")
+
+
+class ScenarioCalculation(BaseModel):
+    description: str = Field(description="Apa yang dihitung")
+    expression: str = Field(description="Ekspresi aritmetika yang dihitung sistem")
+    result: float = Field(description="Hasil perhitungan oleh sistem (bukan oleh LLM)")
+    result_text: str = Field(description="Hasil dalam format mudah dibaca")
+    clause_numbers: List[str] = Field(default_factory=list)
+
+
 class ScenarioSimulationResponse(BaseModel):
     document_id: str
     title: str
@@ -216,6 +231,8 @@ class ScenarioSimulationResponse(BaseModel):
     questions_to_clarify: List[str] = Field(default_factory=list)
     practical_steps: List[str] = Field(default_factory=list)
     clauses_considered: List[str] = Field(default_factory=list)
+    calculations: List[ScenarioCalculation] = Field(default_factory=list)
+    agent_steps: List[ScenarioAgentStep] = Field(default_factory=list)
     analysis_mode: Literal["ai", "tidak_tersedia"]
     model_used: str
     notes: List[str] = Field(default_factory=list)
@@ -223,3 +240,95 @@ class ScenarioSimulationResponse(BaseModel):
         "Simulasi ini merupakan ilustrasi edukatif berdasarkan teks kontrak yang tersedia, "
         "bukan prediksi pasti atau nasihat hukum. Hasilnya tidak menggantikan penilaian ahli hukum."
     )
+
+
+# ---------------------------------------------------------------------------
+# Revisi / modifikasi kontrak (draf baru yang bisa diunduh)
+# ---------------------------------------------------------------------------
+class ClauseReview(BaseModel):
+    """Telaah AI untuk pasal baru atau pasal yang sudah diubah di draf."""
+    level: RiskLevel
+    alasan: str
+    penjelasan_awam: str = ""
+    saran_revisi: Optional[str] = None
+    model_used: str = "heuristic"
+
+
+class DraftClause(BaseModel):
+    id: str = Field(description="ID stabil pasal di dalam draf")
+    nomor_pasal: str
+    judul: Optional[str] = None
+    isi: str
+    status: Literal["asli", "diubah", "baru"] = "asli"
+    asal_pasal: Optional[str] = Field(default=None, description="Nomor pasal di kontrak asli (None untuk pasal baru)")
+    review: Optional[ClauseReview] = Field(default=None, description="Telaah AI untuk teks draf saat ini")
+    catatan: Optional[str] = Field(default=None, description="Ringkasan perubahan terakhir")
+
+
+class DraftChange(BaseModel):
+    waktu: str
+    aksi: Literal["terapkan_saran", "ubah", "tambah", "hapus", "asisten", "reset", "batal"]
+    ringkasan: str
+    nomor_pasal: Optional[str] = None
+    sumber: Literal["pengguna", "ai"] = "pengguna"
+
+
+class ContractDraft(BaseModel):
+    document_id: str
+    title: str
+    clauses: List[DraftClause] = Field(default_factory=list)
+    changes: List[DraftChange] = Field(default_factory=list)
+    applied_suggestions: List[str] = Field(default_factory=list, description="Nomor pasal asli yang sarannya sudah disetujui")
+    deleted_original: List[str] = Field(default_factory=list, description="Nomor pasal asli yang dihapus dari draf")
+    can_undo: bool = False
+    updated_at: str = ""
+    notice: Optional[str] = Field(default=None, description="Pesan untuk pengguna terkait aksi terakhir")
+    disclaimer: str = (
+        "Draf revisi disusun dengan bantuan AI dan bersifat usulan. Rundingkan dengan pihak lain "
+        "dan periksa kembali seluruh isi sebelum ditandatangani; bukan nasihat hukum."
+    )
+
+
+class ApplySuggestionRequest(BaseModel):
+    clause_id: Optional[str] = Field(default=None, description="ID pasal di draf")
+    nomor_pasal: Optional[str] = Field(default=None, description="Atau nomor pasal di kontrak asli (dari halaman Analisis)")
+
+
+class AddClauseRequest(BaseModel):
+    judul: Optional[str] = Field(default=None, max_length=200)
+    isi: Optional[str] = Field(default=None, max_length=6000, description="Teks pasal; kosongkan untuk dibuatkan AI dari instruksi")
+    instruksi: Optional[str] = Field(default=None, max_length=1500, description="Permintaan dalam bahasa biasa, mis. 'pasal tentang pengembalian deposit 7 hari'")
+    setelah_id: Optional[str] = Field(default=None, description="Sisipkan setelah pasal ini; kosong = di akhir")
+
+
+class EditClauseRequest(BaseModel):
+    judul: Optional[str] = Field(default=None, max_length=200)
+    isi: str = Field(..., min_length=3, max_length=6000)
+    telaah: bool = Field(default=True, description="Minta AI menelaah risiko teks baru")
+
+
+class DraftOperation(BaseModel):
+    """Satu usulan perubahan (dari asisten chat) yang menunggu persetujuan pengguna."""
+    aksi: Literal["ubah", "tambah", "hapus"]
+    clause_id: Optional[str] = Field(default=None, description="Pasal yang diubah/dihapus, atau acuan sisip untuk 'tambah'")
+    nomor_pasal: Optional[str] = None
+    judul: Optional[str] = None
+    isi: Optional[str] = None
+    isi_lama: Optional[str] = None
+    alasan: str = ""
+
+
+class ApplyOperationsRequest(BaseModel):
+    operations: List[DraftOperation] = Field(..., min_length=1, max_length=10)
+
+
+class RevisionChatRequest(BaseModel):
+    message: str = Field(..., min_length=2, max_length=1500)
+    history: List[ChatMessage] = Field(default_factory=list)
+
+
+class RevisionChatResponse(BaseModel):
+    reply: str
+    operations: List[DraftOperation] = Field(default_factory=list)
+    model_used: str = "heuristic"
+    disclaimer: str = "Usulan perubahan belum diterapkan sampai Anda menekan Setuju."

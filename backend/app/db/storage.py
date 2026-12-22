@@ -1,8 +1,8 @@
 import sqlite3
 import json
 import os
-from typing import Optional, List, Dict, Any
-from datetime import datetime
+from typing import Optional, List, Dict, Any, Tuple
+from datetime import datetime, timezone
 from backend.app.core.config import settings
 from backend.app.models.schemas import DocumentAnalysisResponse, DocumentMetadata, ClauseAnalysis, get_analysis_mode
 
@@ -37,6 +37,27 @@ class StorageService:
                 )
             """)
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_doc_hash ON documents (doc_hash)")
+            # Cache hasil fitur lanjutan (kewajiban, antarpasal, simulasi) agar tidak
+            # memanggil LLM ulang setiap server restart.
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS feature_cache (
+                    doc_id TEXT NOT NULL,
+                    feature TEXT NOT NULL,
+                    cache_key TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (doc_id, feature, cache_key)
+                )
+            """)
+            # Draf revisi kontrak: payload = ContractDraft (JSON), undo_stack = daftar snapshot sebelumnya.
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS contract_drafts (
+                    doc_id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    undo_stack TEXT NOT NULL DEFAULT '[]',
+                    updated_at TEXT NOT NULL
+                )
+            """)
             conn.commit()
 
     def get_by_hash(self, doc_hash: str) -> Optional[DocumentAnalysisResponse]:
@@ -113,8 +134,53 @@ class StorageService:
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            deleted = cursor.rowcount > 0
+            cursor.execute("DELETE FROM feature_cache WHERE doc_id = ?", (doc_id,))
+            cursor.execute("DELETE FROM contract_drafts WHERE doc_id = ?", (doc_id,))
             conn.commit()
-            return cursor.rowcount > 0
+            return deleted
+
+    # ---------- cache fitur lanjutan ----------
+    def get_feature_cache(self, doc_id: str, feature: str, cache_key: str) -> Optional[str]:
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT payload FROM feature_cache WHERE doc_id = ? AND feature = ? AND cache_key = ?",
+                (doc_id, feature, cache_key),
+            )
+            row = cursor.fetchone()
+            return row["payload"] if row else None
+
+    def save_feature_cache(self, doc_id: str, feature: str, cache_key: str, payload: str) -> None:
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO feature_cache (doc_id, feature, cache_key, payload, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (doc_id, feature, cache_key, payload, datetime.now(timezone.utc).isoformat()),
+            )
+            conn.commit()
+
+    # ---------- draf revisi kontrak ----------
+    def get_draft(self, doc_id: str) -> Optional[Tuple[str, str]]:
+        """Return (payload_json, undo_stack_json) atau None."""
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT payload, undo_stack FROM contract_drafts WHERE doc_id = ?", (doc_id,)
+            ).fetchone()
+            return (row["payload"], row["undo_stack"]) if row else None
+
+    def save_draft(self, doc_id: str, payload: str, undo_stack: str) -> None:
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO contract_drafts (doc_id, payload, undo_stack, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (doc_id, payload, undo_stack, datetime.now(timezone.utc).isoformat()),
+            )
+            conn.commit()
 
     def _row_to_model(self, row: sqlite3.Row, from_cache: bool) -> DocumentAnalysisResponse:
         counts = json.loads(row["counts_json"]) if row["counts_json"] else {}

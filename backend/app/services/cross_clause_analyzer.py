@@ -13,6 +13,7 @@ from backend.app.models.schemas import (
     DocumentAnalysisResponse,
 )
 from backend.app.services.llm_service import llm_service
+from backend.app.services.feature_cache import FeatureCache
 from backend.app.services.obligation_extractor import obligation_extractor
 
 logger = logging.getLogger(__name__)
@@ -73,15 +74,16 @@ class CrossClauseAnalyzer:
     """Menganalisis relasi antarpasal dan hanya menerima temuan dengan bukti kutipan lintas pasal."""
 
     def __init__(self):
-        self._cache: Dict[Tuple[str, str], CrossClauseAnalysisResponse] = {}
+        self._cache = FeatureCache("cross_clause", CrossClauseAnalysisResponse)
 
     async def analyze_document(
         self, document: DocumentAnalysisResponse
     ) -> CrossClauseAnalysisResponse:
         signature = self._signature(document.clauses)
         cache_key = (document.document_id, signature)
-        if cache_key in self._cache:
-            return self._cache[cache_key]
+        cached = self._cache.get(*cache_key)
+        if cached:
+            return cached
 
         if len(document.clauses) < 2:
             response = self._build_response(
@@ -393,9 +395,7 @@ class CrossClauseAnalyzer:
         # harus dapat mencoba lagi ketika provider AI sudah pulih.
         if response.analysis_mode != "ai":
             return
-        self._cache[key] = response
-        if len(self._cache) > 100:
-            self._cache.pop(next(iter(self._cache)))
+        self._cache.put(*key, response, persist=True)
 
 
 cross_clause_analyzer = CrossClauseAnalyzer()
